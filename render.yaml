@@ -18,7 +18,7 @@ services:
 
   # Frontend (React + Vite Static Site)
   - type: web
-    name: matias-portfolio-web
+    name: matiasrodriguez
     runtime: static
     rootDir: frontend
     buildCommand: npm ci --include=dev && npm run build
