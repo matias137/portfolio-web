@@ -1,0 +1,8 @@
+[package]
+name = "portfolio_frontier_engine"
+version = "0.1.0"
+edition = "2021"
+description = "Motor en Rust para afinidad de proyectos segun perfil y puestos frontera (listo para WASM y CLI)"
+
+[lib]
+crate-type = ["cdylib", "rlib"]

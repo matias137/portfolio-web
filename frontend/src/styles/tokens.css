@@ -1,0 +1,68 @@
+/* ============================================================================
+   UI DESIGN SYSTEM TOKENS (DTCG · WCAG 2.2 AA / AAA Verificados)
+   Base oscura #121212 · Blanco Perla #F2EFE9 · Burdeos/Carmín
+   Cero #000000 ni #FFFFFF puros
+   ============================================================================ */
+
+:root {
+  /* --- Tipografía (Opción 1: Editorial Técnico) --- */
+  --font-display: 'Schibsted Grotesk', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-body: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
+
+  /* --- Superficies Oscuras (60%) --- */
+  --color-bg-base: #121212;
+  --color-bg-surface: #1A1A1C;
+  --color-bg-elevated: #222225;
+  --color-bg-header: rgba(18, 18, 18, 0.9);
+
+  /* --- Texto y Controles (30%) --- */
+  --color-text-main: #F2EFE9;       /* 16.32:1 sobre #121212 (AAA) */
+  --color-text-muted: #A8A39B;      /* 7.47:1 sobre #121212 / 6.93:1 sobre #1A1A1C */
+  --color-border-subtle: #2A2A2D;   /* Solo divisores decorativos */
+  --color-border-control: #757068;  /* 3.81:1 (#121212) / 3.23:1 (#222225) SC 1.4.11 */
+  --color-border-hover: #A8A39B;
+
+  /* --- Acento Burdeos / Carmín (10%) --- */
+  --color-accent-solid: #BD2940;    /* 5.15:1 con #F2EFE9 | 3.17:1 vs #121212 */
+  --color-accent-hover: #C42E45;    /* 4.79:1 con #F2EFE9 | 3.41:1 vs #121212 */
+  --color-accent-active: #9B1B30;   /* 7.06:1 con #F2EFE9 */
+  --color-accent-on-solid: #F2EFE9;
+  --color-accent-text: #E86A76;     /* 6.03:1 (#121212) / 5.59:1 (#1A1A1C) */
+  --color-accent-soft-bg: rgba(189, 41, 64, 0.16);
+  --color-ghost-hover: rgba(242, 239, 233, 0.08);
+
+  /* --- Focus Visible (WCAG SC 2.4.7) --- */
+  --color-focus-ring: #E86A76;
+
+  /* --- Espaciado & Radios --- */
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --container-max: 1120px;
+}
+
+/* ============================================================================
+   SUPERFICIE BLANCO PERLA (Contraste editorial formal · Sobre mí)
+   ============================================================================ */
+[data-surface='pearl'] {
+  --color-bg-base: #F2EFE9;
+  --color-bg-surface: #E8E3DA;
+  --color-bg-elevated: #F7F5F0;
+
+  --color-text-main: #121212;       /* 16.32:1 (AAA) */
+  --color-text-muted: #524E49;      /* 7.19:1 (AAA) */
+  --color-border-subtle: #D8D2C7;
+  --color-border-control: #7A756D;  /* 3.98:1 (SC 1.4.11) */
+  --color-border-hover: #524E49;
+
+  --color-accent-solid: #9B1B30;    /* 7.06:1 con #F2EFE9 (AAA) */
+  --color-accent-hover: #7F1527;    /* 8.97:1 (AAA) */
+  --color-accent-active: #68101F;
+  --color-accent-on-solid: #F2EFE9;
+  --color-accent-text: #8E192D;     /* 7.86:1 (#F2EFE9) / 7.06:1 (#E8E3DA) (AAA) */
+  --color-accent-soft-bg: rgba(155, 27, 48, 0.1);
+  --color-ghost-hover: rgba(18, 18, 18, 0.06);
+
+  --color-focus-ring: #8E192D;
+}
