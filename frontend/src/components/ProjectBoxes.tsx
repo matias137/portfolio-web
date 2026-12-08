@@ -124,7 +124,7 @@ export function ProjectBoxes({ projects, buildCaseHref, onOpenCase }: ProjectBox
               <div className="complementary-pillars">
                 <div className="pillar-mini">
                   <IconBell size={18} />
-                  <span>Notificaciones de vacío (alertas sin ruido)</span>
+                  <span>Notificaciones de vacío</span>
                 </div>
                 <div className="pillar-mini">
                   <IconMapZone size={18} />
