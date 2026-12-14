@@ -44,6 +44,8 @@ interface BaseTallerViewProps {
   boxes: BaseTallerBoxDef[];
   operarios: BaseTallerOperario[];
   timelines: Record<string, BaseCircuitoTimelineStep[]>;
+  currentUserId?: string | null;
+  onCompleteAsignacion?: (targetId: string) => void;
   onAddNote: (targetId: string, circuitoId: string, text: string, location: string, author: string | null) => void;
   onMoveOperarioToBox: (operarioId: string, targetBoxId: string | null) => void;
   onUndoCard: (card: BasePlaneacionCard) => void;
@@ -59,8 +61,11 @@ interface TallerCardProps {
   colKind: TallerColKind;
   layout?: 'vertical' | 'horizontal';
   isContainerExpanded?: boolean;
+  isHighlighted?: boolean;
+  currentUserId?: string | null;
   timelineSteps?: BaseCircuitoTimelineStep[];
   onDeployChange?: (id: string, deployed: boolean) => void;
+  onCompleteAsignacion?: (targetId: string) => void;
   onAddNote: (text: string) => void;
   onUndoCard?: (card: BasePlaneacionCard) => void;
 }
@@ -70,8 +75,11 @@ function TallerCard({
   colKind,
   layout = 'vertical',
   isContainerExpanded = false,
+  isHighlighted = false,
+  currentUserId = null,
   timelineSteps,
   onDeployChange,
+  onCompleteAsignacion,
   onAddNote,
   onUndoCard,
 }: TallerCardProps) {
@@ -463,7 +471,7 @@ function TallerCard({
       }}
       className={`taller-unit-card col-${colKind.toLowerCase()}${isExpanded ? ' is-pinned' : ''}${
         isZoomedOut ? ' is-zoomout' : ''
-      }`}
+      }${isHighlighted ? ' is-highlighted' : ''}`}
     >
       {/* Micro-indicador zoomed-out para EN ZONA / TERMINADO */}
       {isZoomedOut && (
@@ -656,9 +664,15 @@ function TallerCard({
                 ) : (
                   <>
                     <span className="taller-term-dest-pill base-font-mono is-emerald">
-                      ÚLTIMA ETAPA · LISTO EGRESO
+                      {card.salio_con_pendientes
+                        ? 'TERMINADO C/ PENDIENTES'
+                        : 'ÚLTIMA ETAPA · LISTO EGRESO'}
                     </span>
-                    <p className="taller-term-hint">Sin siguiente zona en timeline</p>
+                    <p className="taller-term-hint">
+                      {card.salio_con_pendientes
+                        ? 'Faltantes regenerados en Pendiente'
+                        : 'Sin siguiente zona en timeline'}
+                    </p>
                   </>
                 )}
               </div>
@@ -676,6 +690,56 @@ function TallerCard({
             </div>
           )}
         </>
+      )}
+
+      {/* Checklist unificado de Asignaciones zona (co-encargados J2) */}
+      {!isZoomedOut && card.asignaciones_zona && card.asignaciones_zona.length > 0 && (
+        <div className="taller-asig-box" onClick={(e) => e.stopPropagation()}>
+          <div className="taller-asig-head">
+            <span>Asignaciones zona</span>
+            <span className="base-font-numeric">
+              {card.asignaciones_zona.filter((a) => a.estado === 'TERMINADO' || a.termino_at).length}/
+              {card.asignaciones_zona.length}
+            </span>
+          </div>
+          <ul className="taller-asig-list">
+            {card.asignaciones_zona.map((item) => {
+              const isDone = item.estado === 'TERMINADO' || Boolean(item.termino_at);
+              const isOwn = Boolean(currentUserId && item.encargado_id === currentUserId);
+              if (isOwn && !isDone && !isFinalizadoCol && onCompleteAsignacion) {
+                return (
+                  <li key={item.intervencion_id}>
+                    <button
+                      type="button"
+                      role="checkbox"
+                      aria-checked={false}
+                      className="taller-asig-own-btn"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onCompleteAsignacion(item.intervencion_id);
+                      }}
+                    >
+                      <span className="taller-asig-check-box" aria-hidden="true" />
+                      <span className="taller-asig-name">{item.encargado_nombre}</span>
+                      <span className="taller-asig-tag">Marcar</span>
+                    </button>
+                  </li>
+                );
+              }
+              return (
+                <li key={item.intervencion_id} className={`taller-asig-row${isDone ? ' is-done' : ''}`}>
+                  <span className={`taller-asig-dot${isDone ? ' is-done' : ''}`} aria-hidden="true">
+                    {isDone && <IconCheck size={10} strokeWidth={2.5} />}
+                  </span>
+                  <span className="taller-asig-name">{item.encargado_nombre}</span>
+                  <span className="taller-asig-state base-font-mono">
+                    {isDone ? 'Listo' : item.es_titular_box ? 'En box' : 'Pend.'}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
       )}
 
       {/* Badges de Operarios y Encargado */}
@@ -761,6 +825,8 @@ export function BaseTallerView({
   boxes,
   operarios,
   timelines,
+  currentUserId = 'enc-vega',
+  onCompleteAsignacion,
   onAddNote,
   onMoveOperarioToBox,
   onUndoCard,
@@ -775,6 +841,8 @@ export function BaseTallerView({
   const [openOpMenu, setOpenOpMenu] = useState<{
     operario: BaseTallerOperario;
   } | null>(null);
+  const [tasksOpen, setTasksOpen] = useState(false);
+  const [highlightedId, setHighlightedId] = useState<string | null>(null);
 
   const sideLeaveRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const holdLeaveRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -808,6 +876,36 @@ export function BaseTallerView({
   );
 
   const unassignedOps = useMemo(() => operarios.filter((o) => o.box_id === null), [operarios]);
+
+  const myTasks = useMemo(() => {
+    const uid = currentUserId?.trim();
+    if (!uid) return [];
+    return mecCards
+      .filter((c) => !c.salida_at)
+      .filter((c) => {
+        if (c.asignaciones_zona && c.asignaciones_zona.length > 0) {
+          return c.asignaciones_zona.some(
+            (a) => a.encargado_id === uid && a.estado !== 'TERMINADO' && !a.termino_at
+          );
+        }
+        return c.encargado_id === uid;
+      })
+      .map((c) => ({
+        id: c.proceso_id,
+        tractorPlate: c.tractor_plate,
+        semiPlate: c.semi_plate,
+        stage: c.hold_id || c.etapa_ciclo === 'PLANIFICADO_HOLD'
+          ? ('HOLD' as const)
+          : c.inicio_at
+          ? ('INICIO' as const)
+          : ('LLEGADA' as const),
+        locationLabel: c.hold_id
+          ? 'Pendiente'
+          : c.inicio_at
+          ? c.box_name || 'En box'
+          : 'En zona',
+      }));
+  }, [mecCards, currentUserId]);
 
   const handleDeploy = (col: 'HOLD' | 'LLEGADA' | 'SALIDA', id: string, isDep: boolean) => {
     setDeployed((prev) => {
@@ -872,10 +970,66 @@ export function BaseTallerView({
           </div>
         </div>
 
-        <button type="button" className="taller-salir-btn">
-          <IconLogOut size={15} strokeWidth={2} />
-          <span>Salir</span>
-        </button>
+        <div className="taller-topbar-right">
+          <div className="taller-tasks-wrap">
+            <button
+              type="button"
+              aria-haspopup="menu"
+              aria-expanded={tasksOpen}
+              onClick={(e) => {
+                e.stopPropagation();
+                setTasksOpen((p) => !p);
+              }}
+              className={`taller-tasks-btn${tasksOpen ? ' is-open' : myTasks.length > 0 ? ' has-items' : ''}`}
+            >
+              <span>Mis tareas</span>
+              <span className="taller-tasks-cnt base-font-numeric">{myTasks.length}</span>
+            </button>
+            {tasksOpen && (
+              <div
+                role="menu"
+                aria-label="Mis tareas pendientes"
+                className="taller-tasks-popover"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="taller-tasks-pop-head">
+                  <span>MIS TAREAS</span>
+                  <span className="base-font-numeric">{myTasks.length}</span>
+                </div>
+                {myTasks.length === 0 ? (
+                  <p className="taller-tasks-empty">Sin tareas pendientes en esta zona.</p>
+                ) : (
+                  <ul className="taller-tasks-list">
+                    {myTasks.map((t) => (
+                      <li key={t.id}>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          className="taller-tasks-item"
+                          onClick={() => {
+                            setTasksOpen(false);
+                            setHighlightedId(t.id);
+                            window.setTimeout(() => setHighlightedId(null), 1800);
+                          }}
+                        >
+                          <span className="base-font-mono">{t.tractorPlate}</span>
+                          <span className={`taller-tasks-stage is-${t.stage.toLowerCase()}`}>
+                            {t.locationLabel}
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+          </div>
+
+          <button type="button" className="taller-salir-btn">
+            <IconLogOut size={15} strokeWidth={2} />
+            <span>Salir</span>
+          </button>
+        </div>
       </nav>
 
       {/* Body: Grid x9 interpolable (1-7-1 <-> 2-6-1 / 1-6-2 / 2-5-2) + Dock PENDIENTE */}
@@ -912,8 +1066,11 @@ export function BaseTallerView({
                   card={c}
                   colKind="LLEGADA"
                   isContainerExpanded={isLlegadaExpanded}
+                  isHighlighted={highlightedId === c.proceso_id}
+                  currentUserId={currentUserId}
                   timelineSteps={timelines[c.circuito_id]}
                   onDeployChange={(id, dep) => handleDeploy('LLEGADA', id, dep)}
+                  onCompleteAsignacion={onCompleteAsignacion}
                   onAddNote={(txt) => onAddNote(c.proceso_id, c.circuito_id, txt, 'Mecánica', 'c.vega')}
                   onUndoCard={onUndoCard}
                 />
@@ -978,7 +1135,10 @@ export function BaseTallerView({
                               key={c.proceso_id}
                               card={c}
                               colKind="INICIO"
+                              isHighlighted={highlightedId === c.proceso_id}
+                              currentUserId={currentUserId}
                               timelineSteps={timelines[c.circuito_id]}
+                              onCompleteAsignacion={onCompleteAsignacion}
                               onAddNote={(txt) =>
                                 onAddNote(c.proceso_id, c.circuito_id, txt, box.box_name, 'c.vega')
                               }
@@ -1007,7 +1167,10 @@ export function BaseTallerView({
                               key={c.proceso_id}
                               card={c}
                               colKind="INICIO"
+                              isHighlighted={highlightedId === c.proceso_id}
+                              currentUserId={currentUserId}
                               timelineSteps={timelines[c.circuito_id]}
+                              onCompleteAsignacion={onCompleteAsignacion}
                               onAddNote={(txt) =>
                                 onAddNote(c.proceso_id, c.circuito_id, txt, box.box_name, 'c.vega')
                               }
@@ -1098,6 +1261,7 @@ export function BaseTallerView({
                   card={c}
                   colKind="SALIDA"
                   isContainerExpanded={isSalidaExpanded}
+                  currentUserId={currentUserId}
                   timelineSteps={timelines[c.circuito_id]}
                   onDeployChange={(id, dep) => handleDeploy('SALIDA', id, dep)}
                   onAddNote={(txt) => onAddNote(c.proceso_id, c.circuito_id, txt, c.box_name || 'Mecánica', 'c.vega')}
@@ -1138,8 +1302,11 @@ export function BaseTallerView({
                 colKind="HOLD"
                 layout="horizontal"
                 isContainerExpanded={isHoldExpanded}
+                isHighlighted={highlightedId === c.proceso_id}
+                currentUserId={currentUserId}
                 timelineSteps={timelines[c.circuito_id]}
                 onDeployChange={(id, dep) => handleDeploy('HOLD', id, dep)}
+                onCompleteAsignacion={onCompleteAsignacion}
                 onAddNote={(txt) => onAddNote(c.proceso_id, c.circuito_id, txt, 'Mecánica', 'c.vega')}
                 onUndoCard={onUndoCard}
               />

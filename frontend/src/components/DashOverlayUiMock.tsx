@@ -209,6 +209,7 @@ export function DashOverlayUiMock(_props: DashOverlayUiMockProps) {
   const [retornos] = useState<DashRetornoItem[]>(() => INITIAL_DASH_RETORNOS);
   const [vistaActual, setVistaActual] = useState<DashVistaTab>('todas');
   const [modoCartelera, setModoCartelera] = useState(false);
+  const [autoCarteleraC0, setAutoCarteleraC0] = useState(true);
   const [lightMode, setLightMode] = useState(false);
   const [horaArgentina, setHoraArgentina] = useState('17:30');
 
@@ -1037,8 +1038,28 @@ export function DashOverlayUiMock(_props: DashOverlayUiMockProps) {
             <span>{horaArgentina}</span>
           </div>
 
-          {/* Derecha: Cartelera + Dark/Light + AuthDropdown */}
+          {/* Derecha: Auto 60s C0 + Cartelera + Dark/Light + AuthDropdown */}
           <div className="dash-header-right">
+            <button
+              type="button"
+              onClick={() => {
+                setAutoCarteleraC0((p) => {
+                  const next = !p;
+                  showToast(
+                    next
+                      ? 'Auto-Cartelera 60s activa (Capa C0 · 0 queries DB)'
+                      : 'Auto-Cartelera 60s pausada'
+                  );
+                  return next;
+                });
+              }}
+              aria-pressed={autoCarteleraC0}
+              className={`dash-btn-auto60${autoCarteleraC0 ? ' is-armed' : ''}`}
+              title="Transición automática tras 60s sin interacción (Capa C0 en memoria, retorno por clic/tecla)"
+            >
+              <span>Idle 60s · C0</span>
+            </button>
+
             <button
               type="button"
               onClick={() => setModoCartelera((p) => !p)}

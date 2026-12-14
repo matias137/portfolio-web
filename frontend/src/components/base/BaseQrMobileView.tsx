@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import {
   normalizeDominio,
+  partitionPendientesByUser,
   resolveCardTimestampMeta,
   resolveLocationMeta,
   sanitizeCircuitoNumeroInput,
@@ -21,7 +22,9 @@ import {
 import {
   IconArrowLeft,
   IconArrowRight,
+  IconBell,
   IconCamera,
+  IconCheck,
   IconCheckCircle,
   IconChevronsRight,
   IconClock,
@@ -58,6 +61,8 @@ interface BaseQrMobileViewProps {
   cards: BasePlaneacionCard[];
   boxes: BaseTallerBoxDef[];
   operarios: BaseTallerOperario[];
+  currentUserId?: string | null;
+  onCompleteAsignacion?: (targetId: string) => void;
   onReceiveHoldToReservado: (holdId: string) => void;
   onAssignReservadoToBox: (procesoId: string, boxId: string, estado: BaseEstadoBox) => void;
   onFinishBoxCard: (procesoId: string) => void;
@@ -239,6 +244,8 @@ export function BaseQrMobileView({
   cards,
   boxes,
   operarios,
+  currentUserId = 'enc-vega',
+  onCompleteAsignacion,
   onReceiveHoldToReservado,
   onAssignReservadoToBox,
   onFinishBoxCard,
@@ -248,6 +255,7 @@ export function BaseQrMobileView({
 }: BaseQrMobileViewProps) {
   const [qrDark, setQrDark] = useState(false);
   const [activeTab, setActiveTab] = useState<QrTab>('pendientes');
+  const [tasksOpen, setTasksOpen] = useState(false);
   const [scanMode, setScanMode] = useState<'camera' | 'manual'>('camera');
   const [manualInput, setManualInput] = useState('');
   const [scannedPlate, setScannedPlate] = useState<string | null>(null);
@@ -288,6 +296,26 @@ export function BaseQrMobileView({
   );
   const unassignedOps = useMemo(() => operarios.filter((o) => o.box_id === null), [operarios]);
 
+  const { mine: misAsignaciones, zone: zonaPendientes } = useMemo(
+    () => partitionPendientesByUser(pendientes, currentUserId),
+    [pendientes, currentUserId]
+  );
+
+  const myTasks = useMemo(() => {
+    const uid = currentUserId?.trim();
+    if (!uid) return [];
+    return mecCards
+      .filter((c) => !c.salida_at)
+      .filter((c) => {
+        if (c.asignaciones_zona && c.asignaciones_zona.length > 0) {
+          return c.asignaciones_zona.some(
+            (a) => a.encargado_id === uid && a.estado !== 'TERMINADO' && !a.termino_at
+          );
+        }
+        return c.encargado_id === uid;
+      });
+  }, [mecCards, currentUserId]);
+
   const titleByTab: Record<QrTab, string> = {
     scanner: 'Escáner QR',
     pendientes: 'Pendientes y Reservados',
@@ -327,11 +355,61 @@ export function BaseQrMobileView({
             </div>
             <div className="qr-head-titles">
               <strong className="qr-head-title">{titleByTab[activeTab]}</strong>
-              <span className="qr-head-sub">Mecánica · c.vega</span>
+              <span className="qr-head-sub">
+                Mecánica · c.vega{' '}
+                <span className="qr-fcm-chip" title="BaseQR Android WebView + FCM v1 activo">
+                  <IconBell size={10} strokeWidth={2.2} />
+                  <span>FCM</span>
+                </span>
+              </span>
             </div>
           </div>
 
           <div className="qr-head-actions">
+            <div className="qr-tasks-wrap">
+              <button
+                type="button"
+                aria-haspopup="menu"
+                aria-expanded={tasksOpen}
+                onClick={() => setTasksOpen((p) => !p)}
+                className={`qr-tasks-btn${myTasks.length > 0 ? ' has-items' : ''}`}
+              >
+                <span>Mis tareas</span>
+                <span className="qr-tasks-cnt base-font-numeric">{myTasks.length}</span>
+              </button>
+              {tasksOpen && (
+                <div role="menu" aria-label="Mis tareas pendientes" className="qr-tasks-popover">
+                  <div className="qr-tasks-pop-head">
+                    <span>Mis tareas</span>
+                    <span className="base-font-numeric">{myTasks.length}</span>
+                  </div>
+                  {myTasks.length === 0 ? (
+                    <p className="qr-tasks-empty">Sin tareas pendientes en esta zona.</p>
+                  ) : (
+                    <ul className="qr-tasks-list">
+                      {myTasks.map((t) => (
+                        <li key={t.proceso_id}>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            className="qr-tasks-item"
+                            onClick={() => {
+                              setTasksOpen(false);
+                              setActiveTab(t.inicio_at ? 'boxes' : 'pendientes');
+                            }}
+                          >
+                            <span className="base-font-mono">{t.tractor_plate}</span>
+                            <span className="qr-tasks-loc">
+                              {t.hold_id ? 'Preasignado' : t.box_name || 'En zona'}
+                            </span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+            </div>
             <button
               type="button"
               onClick={() => setQrDark((p) => !p)}
@@ -735,6 +813,61 @@ export function BaseQrMobileView({
                             />
                           )}
 
+                          {card.asignaciones_zona && card.asignaciones_zona.length > 0 && (
+                            <div className="qr-asig-box">
+                              <div className="qr-asig-head">
+                                <span>Asignaciones zona</span>
+                                <span className="base-font-numeric">
+                                  {
+                                    card.asignaciones_zona.filter(
+                                      (a) => a.estado === 'TERMINADO' || a.termino_at
+                                    ).length
+                                  }
+                                  /{card.asignaciones_zona.length}
+                                </span>
+                              </div>
+                              <ul className="qr-asig-list">
+                                {card.asignaciones_zona.map((a) => {
+                                  const isDone = a.estado === 'TERMINADO' || Boolean(a.termino_at);
+                                  const isOwn = Boolean(
+                                    currentUserId && a.encargado_id === currentUserId
+                                  );
+                                  if (isOwn && !isDone && onCompleteAsignacion) {
+                                    return (
+                                      <li key={a.intervencion_id}>
+                                        <button
+                                          type="button"
+                                          role="checkbox"
+                                          aria-checked={false}
+                                          className="qr-asig-own-btn"
+                                          onClick={() => onCompleteAsignacion(a.intervencion_id)}
+                                        >
+                                          <span className="qr-asig-box-chk" aria-hidden="true" />
+                                          <span>{a.encargado_nombre}</span>
+                                          <span className="qr-asig-tag">Marcar</span>
+                                        </button>
+                                      </li>
+                                    );
+                                  }
+                                  return (
+                                    <li
+                                      key={a.intervencion_id}
+                                      className={`qr-asig-row${isDone ? ' is-done' : ''}`}
+                                    >
+                                      <span className={`qr-asig-dot${isDone ? ' is-done' : ''}`}>
+                                        {isDone && <IconCheck size={10} strokeWidth={2.5} />}
+                                      </span>
+                                      <span>{a.encargado_nombre}</span>
+                                      <span className="qr-asig-st base-font-mono">
+                                        {isDone ? 'Listo' : a.es_titular_box ? 'En box' : 'Pend.'}
+                                      </span>
+                                    </li>
+                                  );
+                                })}
+                              </ul>
+                            </div>
+                          )}
+
                           <div className="qr-res-controls">
                             <div className="qr-pill-toggle" role="group" aria-label="Ubicación inicial">
                               <button
@@ -779,124 +912,145 @@ export function BaseQrMobileView({
                 </section>
               )}
 
-              {/* Grupo 2: Pendientes / Preasignados */}
-              {pendientes.length > 0 && (
-                <section className="qr-group" aria-label="Unidades pendientes preasignadas">
-                  <div className="qr-group-head is-amber">
-                    <h2>Pendientes / Preasignados ({pendientes.length})</h2>
-                  </div>
+              {/* Grupo 2: Pendientes (Partición disjunta C0: Mis asignaciones + Mecánica) */}
+              {pendientes.length > 0 && (() => {
+                const renderHoldItem = (hold: BasePlaneacionCard) => {
+                  const isEnCamino = Boolean(hold.entrega_en_camino);
+                  const isOtraZona = Boolean(hold.en_proceso_activo);
+                  const isFreed = !isOtraZona && Boolean(hold.liberado_circuito);
+                  const originZone = hold.ubicacion_actual_zone || hold.salida_origen_zone || null;
+                  const originBox = hold.ubicacion_actual_box || hold.salida_origen_box || null;
 
-                  {pendientes.map((hold) => {
-                    const isEnCamino = Boolean(hold.entrega_en_camino);
-                    const isOtraZona = Boolean(hold.en_proceso_activo);
-                    const isFreed = !isOtraZona && Boolean(hold.liberado_circuito);
-                    const originZone = hold.ubicacion_actual_zone || hold.salida_origen_zone || null;
-                    const originBox = hold.ubicacion_actual_box || hold.salida_origen_box || null;
+                  const locMeta = resolveLocationMeta({
+                    isHold: true,
+                    isFinalizado: false,
+                    isReservado: false,
+                    isTrabajando: false,
+                    enProcesoActivo: isOtraZona,
+                    originZone,
+                    currentZone: hold.zone_name,
+                  });
+                  const tzMeta = resolveCardTimestampMeta({
+                    isHold: true,
+                    isReservado: false,
+                    isTrabajando: false,
+                    isFinalizado: false,
+                    enProcesoActivo: isOtraZona,
+                    liberadoCircuito: isFreed,
+                    salidaPreviaAt: hold.salida_previa_at,
+                    ubicacionActualAt: hold.ubicacion_actual_at,
+                    ubicacionActualEstado: hold.ubicacion_actual_estado,
+                    createdAt: hold.created_at,
+                  });
+                  const accent: BaseInterventionAccent = isOtraZona
+                    ? 'amber'
+                    : isEnCamino
+                    ? 'sky'
+                    : isFreed
+                    ? 'emerald'
+                    : 'neutral';
+                  const handTime = splitHourAndDate(hold.entregado_at)?.hour;
 
-                    const locMeta = resolveLocationMeta({
-                      isHold: true,
-                      isFinalizado: false,
-                      isReservado: false,
-                      isTrabajando: false,
-                      enProcesoActivo: isOtraZona,
-                      originZone,
-                      currentZone: hold.zone_name,
-                    });
-                    const tzMeta = resolveCardTimestampMeta({
-                      isHold: true,
-                      isReservado: false,
-                      isTrabajando: false,
-                      isFinalizado: false,
-                      enProcesoActivo: isOtraZona,
-                      liberadoCircuito: isFreed,
-                      salidaPreviaAt: hold.salida_previa_at,
-                      ubicacionActualAt: hold.ubicacion_actual_at,
-                      ubicacionActualEstado: hold.ubicacion_actual_estado,
-                      createdAt: hold.created_at,
-                    });
-                    const accent: BaseInterventionAccent = isOtraZona
-                      ? 'amber'
-                      : isEnCamino
-                      ? 'sky'
-                      : isFreed
-                      ? 'emerald'
-                      : 'neutral';
-                    const handTime = splitHourAndDate(hold.entregado_at)?.hour;
-
-                    return (
-                      <article
-                        key={hold.proceso_id}
-                        className={`qr-unit-card ${isEnCamino ? 'is-sky-border' : 'is-amber-border'}`}
+                  return (
+                    <article
+                      key={hold.proceso_id}
+                      className={`qr-unit-card ${isEnCamino ? 'is-sky-border' : 'is-amber-border'}`}
+                    >
+                      <button
+                        type="button"
+                        className={`qr-box-dash-btn base-font-numeric ${
+                          isEnCamino ? 'is-sky' : 'is-amber'
+                        }`}
+                        aria-label={`Gestionar pendiente ${hold.tractor_plate}`}
+                        onClick={() => setSheet({ kind: 'receive_hold', hold })}
                       >
-                        <button
-                          type="button"
-                          className={`qr-box-dash-btn base-font-numeric ${
-                            isEnCamino ? 'is-sky' : 'is-amber'
-                          }`}
-                          aria-label={`Gestionar pendiente ${hold.tractor_plate}`}
-                          onClick={() => setSheet({ kind: 'receive_hold', hold })}
-                        >
-                          ___
-                        </button>
+                        ___
+                      </button>
 
-                        <button
-                          type="button"
-                          className="qr-unit-body is-tap-area"
-                          onClick={() => setSheet({ kind: 'receive_hold', hold })}
-                        >
-                          <div className="qr-plates-row">
-                            <BaseUnitLicensePlate
-                              plate={hold.tractor_plate}
-                              label="Tractor"
-                              size="sm"
-                              numberValue={hold.tractor_n}
-                            />
-                            {hold.semi_plate && (
-                              <BaseUnitLicensePlate
-                                plate={hold.semi_plate}
-                                label="Semi"
-                                size="sm"
-                                numberValue={hold.semi_n}
-                              />
-                            )}
-                          </div>
-
-                          <BaseCardInterventionBadge
-                            theme={qrTheme}
-                            accent={accent}
-                            density="comfortable"
-                            locationLabel={locMeta.shortLabel}
-                            locationKind={isOtraZona ? 'other_zone' : 'last_intervention'}
-                            zoneName={originZone || hold.zone_name}
-                            boxName={originBox}
-                            timestampMeta={tzMeta}
+                      <button
+                        type="button"
+                        className="qr-unit-body is-tap-area"
+                        onClick={() => setSheet({ kind: 'receive_hold', hold })}
+                      >
+                        <div className="qr-plates-row">
+                          <BaseUnitLicensePlate
+                            plate={hold.tractor_plate}
+                            label="Tractor"
+                            size="sm"
+                            numberValue={hold.tractor_n}
                           />
-
-                          <div>
-                            {isEnCamino ? (
-                              <span className="qr-hold-pill is-sky">
-                                <IconSend size={11} strokeWidth={2} />
-                                <span>
-                                  En camino desde {hold.entregado_desde_zone_name}
-                                  {handTime ? ` · ${handTime}` : ''} · Tocar para recibir
-                                </span>
-                              </span>
-                            ) : (
-                              <span className="qr-hold-pill is-amber">
-                                Preasignado · Tocar para recibir
-                              </span>
-                            )}
-                          </div>
-
-                          {hold.nota_planificacion && (
-                            <p className="qr-hold-note">{hold.nota_planificacion}</p>
+                          {hold.semi_plate && (
+                            <BaseUnitLicensePlate
+                              plate={hold.semi_plate}
+                              label="Semi"
+                              size="sm"
+                              numberValue={hold.semi_n}
+                            />
                           )}
-                        </button>
-                      </article>
-                    );
-                  })}
-                </section>
-              )}
+                        </div>
+
+                        <BaseCardInterventionBadge
+                          theme={qrTheme}
+                          accent={accent}
+                          density="comfortable"
+                          locationLabel={locMeta.shortLabel}
+                          locationKind={isOtraZona ? 'other_zone' : 'last_intervention'}
+                          zoneName={originZone || hold.zone_name}
+                          boxName={originBox}
+                          timestampMeta={tzMeta}
+                        />
+
+                        <div>
+                          {isEnCamino ? (
+                            <span className="qr-hold-pill is-sky">
+                              <IconSend size={11} strokeWidth={2} />
+                              <span>
+                                En camino desde {hold.entregado_desde_zone_name}
+                                {handTime ? ` · ${handTime}` : ''} · Tocar para recibir
+                              </span>
+                            </span>
+                          ) : (
+                            <span className="qr-hold-pill is-amber">
+                              Preasignado · Tocar para recibir
+                            </span>
+                          )}
+                        </div>
+
+                        {hold.nota_planificacion && (
+                          <p className="qr-hold-note">{hold.nota_planificacion}</p>
+                        )}
+                      </button>
+                    </article>
+                  );
+                };
+
+                return (
+                  <div className="qr-partition-wrap">
+                    <section className="qr-group" aria-label="Mis asignaciones pendientes">
+                      <div className="qr-group-head is-emerald">
+                        <h2>Mis asignaciones ({misAsignaciones.length})</h2>
+                        <span>Partición C0</span>
+                      </div>
+                      {misAsignaciones.length === 0 ? (
+                        <div className="qr-empty-partition">Sin preasignaciones asignadas a tu usuario.</div>
+                      ) : (
+                        misAsignaciones.map(renderHoldItem)
+                      )}
+                    </section>
+
+                    <section className="qr-group" aria-label="Unidades pendientes en Mecánica">
+                      <div className="qr-group-head is-amber">
+                        <h2>Mecánica ({zonaPendientes.length})</h2>
+                      </div>
+                      {zonaPendientes.length === 0 ? (
+                        <div className="qr-empty-partition">Sin otras preasignaciones en Mecánica.</div>
+                      ) : (
+                        zonaPendientes.map(renderHoldItem)
+                      )}
+                    </section>
+                  </div>
+                );
+              })()}
             </div>
           )}
 
@@ -1057,6 +1211,9 @@ export function BaseQrMobileView({
                           <IconCheckCircle size={12} strokeWidth={2} />
                           <span>{card.box_name || 'Terminado'}</span>
                         </span>
+                        {card.salio_con_pendientes && (
+                          <span className="qr-term-dest is-amber">Salida c/ pendientes</span>
+                        )}
                         {isEntregado && nextDest ? (
                           <span className="qr-term-dest is-sky">
                             <IconSend size={11} strokeWidth={2} />

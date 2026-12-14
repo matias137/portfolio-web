@@ -216,10 +216,72 @@ export function BaseWorkshopSandbox(_props: BaseWorkshopSandboxProps) {
 
   const handleFinishBoxCard = useCallback((procesoId: string) => {
     const nowIso = new Date().toISOString();
+    setCards((prev) => {
+      const target = prev.find((c) => c.proceso_id === procesoId);
+      const openAsignaciones =
+        target?.asignaciones_zona?.filter((a) => a.estado !== 'TERMINADO' && !a.termino_at) ?? [];
+      const hasOtherOpen = openAsignaciones.length > 1;
+      const nextCards = prev.map((c) =>
+        c.proceso_id === procesoId
+          ? {
+              ...c,
+              salida_at: nowIso,
+              salio_con_pendientes: hasOtherOpen || Boolean(c.salio_con_pendientes),
+              asignaciones_zona: c.asignaciones_zona?.map((a) =>
+                a.encargado_id === 'enc-vega'
+                  ? { ...a, estado: 'TERMINADO' as const, termino_at: nowIso }
+                  : a
+              ),
+            }
+          : c
+      );
+      if (target && hasOtherOpen) {
+        const remaining = openAsignaciones.filter((a) => a.encargado_id !== 'enc-vega');
+        if (remaining.length > 0) {
+          const regenHold: BasePlaneacionCard = {
+            ...target,
+            proceso_id: `h-regen-${Date.now()}`,
+            hold_id: `h-regen-${Date.now()}`,
+            box_id: null,
+            box_name: 'Sin Box',
+            estado: null,
+            etapa_ciclo: 'PLANIFICADO_HOLD',
+            llegada_at: null,
+            inicio_at: null,
+            salida_at: null,
+            liberado_circuito: true,
+            en_proceso_activo: false,
+            encargado_id: remaining[0].encargado_id,
+            encargado_nombre: remaining[0].encargado_nombre,
+            asignaciones_zona: remaining,
+            nota_planificacion: `Faltante pendiente tras salida parcial de ${target.box_name}.`,
+          };
+          return [...nextCards, regenHold];
+        }
+      }
+      return nextCards;
+    });
+  }, []);
+
+  const handleCompleteOwnAsignacion = useCallback((targetId: string) => {
+    const nowIso = new Date().toISOString();
     setCards((prev) =>
-      prev.map((c) =>
-        c.proceso_id === procesoId ? { ...c, salida_at: nowIso } : c
-      )
+      prev.map((c) => {
+        if (
+          c.proceso_id !== targetId &&
+          !c.asignaciones_zona?.some(
+            (a) => a.intervencion_id === targetId || a.proceso_id === targetId
+          )
+        ) {
+          return c;
+        }
+        const nextAsig = c.asignaciones_zona?.map((a) =>
+          a.encargado_id === 'enc-vega'
+            ? { ...a, estado: 'TERMINADO' as const, termino_at: nowIso }
+            : a
+        );
+        return { ...c, asignaciones_zona: nextAsig };
+      })
     );
   }, []);
 
@@ -328,7 +390,7 @@ export function BaseWorkshopSandbox(_props: BaseWorkshopSandboxProps) {
           className={`tab-btn${view === 'qr' ? ' is-active' : ''}`}
           onClick={() => setView('qr')}
         >
-          /mobile
+          /qr · BaseQR
         </button>
       </div>
 
@@ -353,6 +415,8 @@ export function BaseWorkshopSandbox(_props: BaseWorkshopSandboxProps) {
           boxes={INITIAL_MECANICA_BOXES}
           operarios={operarios}
           timelines={timelines}
+          currentUserId="enc-vega"
+          onCompleteAsignacion={handleCompleteOwnAsignacion}
           onAddNote={handleAddNote}
           onMoveOperarioToBox={handleMoveOperarioToBox}
           onUndoCard={handleUndoCard}
@@ -364,6 +428,8 @@ export function BaseWorkshopSandbox(_props: BaseWorkshopSandboxProps) {
           cards={cards}
           boxes={INITIAL_MECANICA_BOXES}
           operarios={operarios}
+          currentUserId="enc-vega"
+          onCompleteAsignacion={handleCompleteOwnAsignacion}
           onReceiveHoldToReservado={handleReceiveHoldToReservado}
           onAssignReservadoToBox={handleAssignReservadoToBox}
           onFinishBoxCard={handleFinishBoxCard}

@@ -35,6 +35,16 @@ export interface BaseSiguienteDestino {
   zone_name: string;
 }
 
+export interface BaseZoneAsignacionItem {
+  intervencion_id: string;
+  proceso_id: string;
+  encargado_id: string;
+  encargado_nombre: string;
+  estado: 'PENDIENTE' | 'INICIADO' | 'TERMINADO';
+  es_titular_box: boolean;
+  termino_at?: string | null;
+}
+
 export interface BasePlaneacionCard {
   proceso_id: string;
   hold_id?: string | null;
@@ -56,7 +66,10 @@ export interface BasePlaneacionCard {
   salida_at?: string | null;
   usuarios_ids?: string[];
   usuarios_nombres: string[];
+  encargado_id?: string | null;
   encargado_nombre?: string | null;
+  salio_con_pendientes?: boolean;
+  asignaciones_zona?: BaseZoneAsignacionItem[];
   notes: BaseProcesoNota[];
   notes_count: number;
   nota_planificacion?: string | null;
@@ -183,6 +196,38 @@ export function normalizeDominio(raw: string): string {
 
 export function sanitizeCircuitoNumeroInput(raw: string): string {
   return String(raw || '').replace(/\D/g, '').slice(0, 5);
+}
+
+/**
+ * Partición estrictamente disjunta en Capa C0 (mine ∩ zone = ∅) para Pendientes en /qr.
+ */
+export function partitionPendientesByUser<
+  T extends {
+    asignaciones_zona?: BaseZoneAsignacionItem[];
+    encargado_id?: string | null;
+    usuarios_ids?: string[];
+  }
+>(items: readonly T[], currentUserId?: string | null): { mine: T[]; zone: T[] } {
+  const uid = currentUserId?.trim();
+  const mine: T[] = [];
+  const zone: T[] = [];
+  for (const item of items) {
+    let isMine = false;
+    if (uid) {
+      if (item.asignaciones_zona && item.asignaciones_zona.length > 0) {
+        isMine = item.asignaciones_zona.some(
+          (a) => a.encargado_id === uid && a.estado !== 'TERMINADO' && !a.termino_at
+        );
+      } else if (item.encargado_id === uid) {
+        isMine = true;
+      } else if (item.usuarios_ids?.includes(uid)) {
+        isMine = true;
+      }
+    }
+    if (isMine) mine.push(item);
+    else zone.push(item);
+  }
+  return { mine, zone };
 }
 
 export function splitHourAndDate(iso: string | null | undefined): { hour: string; date: string } | null {
@@ -552,7 +597,26 @@ export const INITIAL_BASE_CARDS: BasePlaneacionCard[] = [
     salida_at: null,
     usuarios_ids: ['op-1', 'op-2'],
     usuarios_nombres: ['C. Vega', 'L. Paz'],
-    encargado_nombre: 'R. Pereyra',
+    encargado_id: 'enc-vega',
+    encargado_nombre: 'c.vega',
+    asignaciones_zona: [
+      {
+        intervencion_id: 'int-1',
+        proceso_id: 'p-mec-1',
+        encargado_id: 'enc-vega',
+        encargado_nombre: 'c.vega',
+        estado: 'PENDIENTE',
+        es_titular_box: true,
+      },
+      {
+        intervencion_id: 'int-2',
+        proceso_id: 'p-mec-1-co',
+        encargado_id: 'enc-pereyra',
+        encargado_nombre: 'r.pereyra',
+        estado: 'PENDIENTE',
+        es_titular_box: false,
+      },
+    ],
     notes: [
       {
         id: 'n-101',
@@ -669,6 +733,18 @@ export const INITIAL_BASE_CARDS: BasePlaneacionCard[] = [
     en_proceso_activo: false,
     liberado_circuito: true,
     usuarios_nombres: [],
+    encargado_id: 'enc-vega',
+    encargado_nombre: 'c.vega',
+    asignaciones_zona: [
+      {
+        intervencion_id: 'int-h-251',
+        proceso_id: 'h-mec-freed',
+        encargado_id: 'enc-vega',
+        encargado_nombre: 'c.vega',
+        estado: 'PENDIENTE',
+        es_titular_box: true,
+      },
+    ],
     nota_planificacion: 'Liberada de Gomería tras rotación. Ingresar para alineación de tren delantero.',
     notes: [
       {
@@ -783,7 +859,28 @@ export const INITIAL_BASE_CARDS: BasePlaneacionCard[] = [
     salida_at: '2026-12-06T08:45:00-03:00',
     usuarios_ids: ['op-1'],
     usuarios_nombres: ['C. Vega'],
-    encargado_nombre: 'R. Pereyra',
+    encargado_id: 'enc-vega',
+    encargado_nombre: 'c.vega',
+    salio_con_pendientes: true,
+    asignaciones_zona: [
+      {
+        intervencion_id: 'int-f-1',
+        proceso_id: 'p-mec-fin1',
+        encargado_id: 'enc-vega',
+        encargado_nombre: 'c.vega',
+        estado: 'TERMINADO',
+        es_titular_box: true,
+        termino_at: '2026-12-06T08:45:00-03:00',
+      },
+      {
+        intervencion_id: 'int-f-2',
+        proceso_id: 'p-mec-fin1-co',
+        encargado_id: 'enc-pereyra',
+        encargado_nombre: 'r.pereyra',
+        estado: 'PENDIENTE',
+        es_titular_box: false,
+      },
+    ],
     siguiente_destino: {
       proceso_id: 'h-elec-ab',
       zone_id: 'z-elec',

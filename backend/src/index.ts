@@ -27,6 +27,7 @@ app.use(express.json({ limit: '32kb' }));
  * Responde directo desde RAM sin tocar PostgreSQL para mantener despierto Render Free.
  */
 app.get('/health', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
   res.status(200).json({
     status: 'ok',
     service: 'portfolio-api',
@@ -40,6 +41,7 @@ app.get('/health', (_req, res) => {
  * Ping liviano SELECT 1 para evitar pausa por inactividad en Supabase Free.
  */
 app.get('/health/db', async (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
   try {
     const result = await pingDatabase();
     res.status(200).json({ status: 'ok', ...result });

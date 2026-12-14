@@ -784,6 +784,13 @@ export function EorIndividualUiMock(_props: EorIndividualUiMockProps) {
         </nav>
 
         <div className="prod-eor-header-actions">
+          <span
+            className="eor-sse-pill"
+            title="Sincronización reactiva vía Server-Sent Events (0 polling)"
+          >
+            <span className="eor-sse-dot" aria-hidden="true" />
+            <span>SSE en vivo</span>
+          </span>
           <span className="prod-eor-clock" aria-label="Hora Argentina">
             17:30
           </span>
@@ -1158,6 +1165,21 @@ export function EorIndividualUiMock(_props: EorIndividualUiMockProps) {
                         title="Consulta ampliada de 12 meses (Egress: ~10.60 KB)"
                       >
                         12 Meses (Anual)
+                      </button>
+                      <button
+                        type="button"
+                        className={`eor-scale-btn${
+                          zoomLevel === 3 && baseDate.getFullYear() === 2027 && baseDate.getMonth() === 0
+                            ? ' is-active'
+                            : ''
+                        }`}
+                        onClick={() => {
+                          setZoomLevel(3);
+                          setBaseDate(new Date(2027, 0, 1));
+                        }}
+                        title="Integración dual continua entre hojas 2026 y 2027"
+                      >
+                        2026 → 2027
                       </button>
                     </div>
 
